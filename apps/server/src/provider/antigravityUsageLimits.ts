@@ -29,6 +29,8 @@ import {
   resolveAntigravityCaBundle,
 } from "./antigravityAuthSupport.ts";
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
+// FORK: Use the saved account identity to combine native quotas across environments.
+import { withAntigravityAccountIdentity } from "../fork/antigravityAccountIdentity.ts";
 
 /** The first release with `agy usage`. */
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
@@ -202,7 +204,18 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
-    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
+    // FORK-BEGIN: Bind the quota reading to the account used by this invocation.
+    if (Number(exitCode) === 0) {
+      return yield* withAntigravityAccountIdentity(
+        antigravityUsageOutputToLimits(stdout.text, checkedAt),
+        {
+          tokenPath: hasToken ? usageTokenPath : undefined,
+          environment: env,
+          executablePath: executable.executablePath,
+        },
+      );
+    }
+    // FORK-END
     if (/please sign in/i.test(stderr.text)) {
       return makeUnavailableUsageLimits({
         checkedAt,
